@@ -13,6 +13,7 @@ permissions:
 
 jobs:
   android:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[firmware-only]')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -38,7 +39,7 @@ jobs:
           set -euo pipefail
           mkdir -p evidence checkpoint
           base64 -d ci/mini-v2-ci/source.tgz.b64 > source.tgz
-          echo "728071a7b5f5e74492e8b5270e878953136359f3fa3f6d1b9d96eea00ad1a3bf  source.tgz" | sha256sum -c -
+          echo "054bb4a8bb597529e919e473f6987ef469baf73e92f01d6b612472430d3396c4  source.tgz" | sha256sum -c -
           tar -xzf source.tgz -C checkpoint
           python3 checkpoint/app/stage.py --base "$PWD/base" --tank "$PWD/tank" --out "$PWD/source" --activate-candidate 2>&1 | tee evidence/staging.log
           cp source/MINI-PROTECTED-SHA256.json evidence/
@@ -104,7 +105,7 @@ jobs:
           set -euo pipefail
           mkdir -p checkpoint evidence
           base64 -d ci/mini-v2-ci/source.tgz.b64 > source.tgz
-          echo "728071a7b5f5e74492e8b5270e878953136359f3fa3f6d1b9d96eea00ad1a3bf  source.tgz" | sha256sum -c -
+          echo "054bb4a8bb597529e919e473f6987ef469baf73e92f01d6b612472430d3396c4  source.tgz" | sha256sum -c -
           tar -xzf source.tgz -C checkpoint
           bash checkpoint/firmware/QA/run_tests.sh | tee evidence/host-tests.txt
       - uses: arduino/setup-arduino-cli@v2
