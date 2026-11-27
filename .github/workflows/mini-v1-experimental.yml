@@ -1,0 +1,104 @@
+name: HazRob Mini V1 Experimental APK
+
+on:
+  push:
+    branches: [build/mini-v1-experimental]
+    paths:
+      - '.github/workflows/mini-v1-experimental.yml'
+      - 'mini-ci/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hazrob-mini-v1-experimental
+  cancel-in-progress: true
+
+jobs:
+  mini-experimental:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout independent Mini CI branch
+        uses: actions/checkout@v4
+        with:
+          path: ci
+          persist-credentials: false
+      - name: Checkout exact Tank V9.1 overlay read-only
+        uses: actions/checkout@v4
+        with:
+          repository: HazRob/HazRob-Tank
+          ref: 19d277e9f9579e087fa14e829bec8a68c04a5e91
+          path: tank
+          persist-credentials: false
+      - name: Checkout exact Android base read-only
+        uses: actions/checkout@v4
+        with:
+          repository: sohpany/SERVOC-Android
+          ref: 6281d3eb7c1c961ce63b0b5e4ae0792874626720
+          path: base
+          persist-credentials: false
+      - name: Validate and stage Mini checkpoint 03
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p mini-evidence checkpoint
+          base64 -d ci/mini-ci/cp03-source.tgz.b64 > cp03.tgz
+          echo "5b8d583681eec7e8cdfd6c074efccc7817ff4426750820750e8a5af8f5fe5799  cp03.tgz" | sha256sum -c -
+          tar -xzf cp03.tgz -C checkpoint
+          python3 checkpoint/stage.py --base "$PWD/base" --tank "$PWD/tank" --out "$PWD/source" --activate-candidate 2>&1 | tee mini-evidence/staging.log
+          cp source/MINI-PROTECTED-SHA256.json mini-evidence/
+          python3 source/tools/build_hr069_embedded_stable.py --out-dir source/app/build/generated/hazrobAssets/generated/chemcore/embedded_stable
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK 36
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.5.0'
+      - name: Compile Mini and assemble experimental APK
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --stacktrace :app:compileDebugJavaWithJavac :app:assembleDebug 2>&1 | tee ../mini-evidence/gradle.log
+      - name: Verify APK identity signature and embedded Stable payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib,json,os,shutil,zipfile
+          apk=Path('source/app/build/outputs/apk/debug/app-debug.apk')
+          assert apk.is_file() and apk.stat().st_size>1000000
+          with zipfile.ZipFile(apk) as z:
+              prefix='assets/generated/chemcore/embedded_stable/'
+              m=json.loads(z.read(prefix+'manifest.json'))
+              payload=z.read(prefix+m['payload_file'])
+              assert m['min_app_version']==m['max_app_version']=='1.0-experimental'
+              assert m['chemical_count']==652 and m['calibration_count']==0
+              assert m['payload_sha256']==hashlib.sha256(payload).hexdigest()
+              assert 'classes.dex' in z.namelist()
+          d=Path('mini-evidence/HazRob-Mini-V1-Experimental.apk')
+          shutil.copyfile(apk,d)
+          sha=hashlib.sha256(d.read_bytes()).hexdigest()
+          (d.parent/'SHA256SUMS.txt').write_text(sha+'  '+d.name+'\n')
+          (d.parent/'BUILD-MANIFEST.json').write_text(json.dumps({'application_id':'com.hazrob.mini','version_name':'1.0-experimental','version_code':1,'git_commit':os.environ['GITHUB_SHA'],'firmware':'Mini V1-R3 API5','apk_sha256':sha,'apk_size_bytes':d.stat().st_size,'signing':'Android debug','hardware_validated':False,'android_ui_validated':False,'gas_certified':False,'source_checkpoint':'03'},indent=2)+'\n')
+          PY
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging mini-evidence/HazRob-Mini-V1-Experimental.apk | tee mini-evidence/aapt-badging.txt
+          grep -q "package: name='com.hazrob.mini' versionCode='1' versionName='1.0-experimental'" mini-evidence/aapt-badging.txt
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs mini-evidence/HazRob-Mini-V1-Experimental.apk | tee mini-evidence/signing-verification.txt
+      - name: Publish build and diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: HazRob-Mini-V1-Experimental
+          path: mini-evidence/
+          if-no-files-found: warn
+          retention-days: 30
