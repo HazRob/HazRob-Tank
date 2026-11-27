@@ -49,7 +49,7 @@ jobs:
           tar -xzf cp03.tgz -C checkpoint
           python3 checkpoint/stage.py --base "$PWD/base" --tank "$PWD/tank" --out "$PWD/source" --activate-candidate 2>&1 | tee mini-evidence/staging.log
           cp source/MINI-PROTECTED-SHA256.json mini-evidence/
-          python3 source/tools/build_hr069_embedded_stable.py --out-dir source/app/build/generated/hazrobAssets/generated/chemcore/embedded_stable
+          (cd source && python3 tools/build_hr069_embedded_stable.py --out-dir app/build/generated/hazrobAssets/generated/chemcore/embedded_stable)
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
